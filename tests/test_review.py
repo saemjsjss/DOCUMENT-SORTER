@@ -67,3 +67,12 @@ def test_move_within_file():
 def test_files_summary():
     st = state(pr(0, C.ECA), pr(1, C.PASSPORT), pr(2, C.ECA))
     assert st.files() == [(C.PASSPORT, 1), (C.ECA, 2)]
+
+
+def test_rotate_cycles():
+    s = state(pr(0, C.PASSPORT))
+    s.rotate(0)
+    assert s.pages[0].rotation == 90
+    for _ in range(3):
+        s.rotate(0)
+    assert s.pages[0].rotation == 0

@@ -221,3 +221,18 @@ def test_has_unsaved_lifecycle(tmp_path):
     api.put_remaining_in_others()
     assert "folder" in api.save("RINA KHAN")
     assert not api.has_unsaved()
+
+
+def test_api_rotate_changes_thumb_and_view(tmp_path):
+    import base64
+    import io
+
+    from PIL import Image
+
+    api = started(tmp_path)
+    before = api.state()["pages"][0]["thumb"]
+    s = api.rotate(0)
+    assert s["pages"][0]["rotation"] == 90 and s["pages"][0]["thumb"] != before
+    data = api.page_image(0).split(",", 1)[1]
+    w, h = Image.open(io.BytesIO(base64.b64decode(data))).size
+    assert w > h

@@ -26,6 +26,7 @@ class PageResult:
     check: CheckReason | None
     group: int | None
     order: int
+    rotation: int = 0  # degrees clockwise staff turned the page on the review screen
 
 
 @dataclass

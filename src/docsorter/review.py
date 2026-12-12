@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import io
+
+from PIL import Image
+
 from .categories import Category, CheckReason
 from .sorter import PageResult, SortResult
 
@@ -20,6 +24,16 @@ class ReviewState:
             p.check = None
             if not whole_group:
                 p.group = None  # moved out of its NID group on its own
+
+    def rotate(self, index: int) -> None:
+        """Turn one page a quarter clockwise; the thumbnail turns with it."""
+        p = self.pages[index]
+        p.rotation = (p.rotation + 90) % 360
+        if p.thumb_jpeg:
+            img = Image.open(io.BytesIO(p.thumb_jpeg)).rotate(-90, expand=True)
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=80)
+            p.thumb_jpeg = buf.getvalue()
 
     def move_within_file(self, index: int, new_pos: int) -> None:
         moving = self.pages[index]

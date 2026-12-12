@@ -23,7 +23,7 @@ from .writer import default_root, folder_name, write_case
 
 PUBLIC = ("categories", "pick_input", "start", "state", "page_image", "set_category", "move_within_file",
           "put_remaining_in_others", "save", "open_folder", "about",
-          "save_root", "set_save_root", "pick_save_root", "cancel", "has_unsaved")
+          "save_root", "set_save_root", "pick_save_root", "cancel", "has_unsaved", "rotate")
 VIEW_DPI = 110
 
 
@@ -180,7 +180,8 @@ class Api:
                 "student_name": r.result.student_name,
                 "pages": [{"index": p.index, "thumb": _data_url(p.thumb_jpeg),
                            "category": p.category.value if p.category else None,
-                           "check": p.check.value if p.check else None, "group": p.group, "order": p.order}
+                           "check": p.check.value if p.check else None, "group": p.group, "order": p.order,
+                           "rotation": p.rotation}
                           for p in r.pages],
                 "files": [[c.value, n] for c, n in r.files()],
                 "blockers": r.blockers(name),
@@ -189,6 +190,7 @@ class Api:
     def page_image(self, index: int) -> str:
         with self._lock:
             src = self._review.pages[index].src if self._review else self._read_pages[index].src
+            rotation = self._review.pages[index].rotation if self._review else 0
         if src.from_image:
             img = open_upright(src.source)
             img.thumbnail((int(8.3 * VIEW_DPI), int(11.7 * VIEW_DPI)))
@@ -198,6 +200,8 @@ class Api:
                 img = pdf[src.file_page - 1].render(scale=VIEW_DPI / 72).to_pil().convert("RGB")
             finally:
                 pdf.close()
+        if rotation:
+            img = img.rotate(-rotation, expand=True)
         buf = io.BytesIO()
         img.save(buf, "JPEG", quality=80)
         return _data_url(buf.getvalue())
@@ -210,6 +214,9 @@ class Api:
 
     def set_category(self, index: int, n: int, whole_group: bool) -> dict:
         return self._edit(lambda r: r.set_category(index, Category(n), whole_group))
+
+    def rotate(self, index: int) -> dict:
+        return self._edit(lambda r: r.rotate(index))
 
     def move_within_file(self, index: int, new_pos: int) -> dict:
         return self._edit(lambda r: r.move_within_file(index, new_pos))

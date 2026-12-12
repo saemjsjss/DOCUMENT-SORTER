@@ -42,9 +42,13 @@ def unique_folder(root: Path, name: str) -> Path:
     return candidate
 
 
-def _image_pdf(path: Path) -> pdfium.PdfDocument:
+def _turned(img: Image.Image, rotation: int) -> Image.Image:
+    return img.rotate(-rotation, expand=True) if rotation % 360 else img
+
+
+def _image_pdf(path: Path, rotation: int = 0) -> pdfium.PdfDocument:
     """An image as one PDF page no bigger than A4 (Pillow's default 72 dpi makes a phone photo 55 inches wide)."""
-    img = open_upright(path)
+    img = _turned(open_upright(path), rotation)
     w, h = img.size
     short, long_ = A4_INCHES
     page_w, page_h = (long_, short) if w > h else (short, long_)  # landscape photo -> landscape A4
@@ -73,7 +77,7 @@ def write_case(pages: Sequence[PageResult], root: Path, name: str, allow_check: 
             out = pdfium.PdfDocument.new()
             for p in items:
                 if p.src.from_image:
-                    part = _image_pdf(p.src.source)
+                    part = _image_pdf(p.src.source, p.rotation)
                     out.import_pages(part)
                     part.close()
                 else:
@@ -81,18 +85,21 @@ def write_case(pages: Sequence[PageResult], root: Path, name: str, allow_check: 
                     if doc is None:
                         doc = sources[p.src.source] = pdfium.PdfDocument(p.src.source)
                     out.import_pages(doc, [p.src.file_page - 1])
+                    if p.rotation % 360:
+                        page = out[len(out) - 1]
+                        page.set_rotation((page.get_rotation() + p.rotation) % 360)
             out.save(partial / f"{stem}.pdf")
             out.close()
             if items[0].category is Category.PHOTO:
                 for n, p in enumerate(items, start=1):
                     jpg = partial / (f"{stem}.jpg" if n == 1 else f"{stem} ({n}).jpg")
                     if p.src.from_image:
-                        open_upright(p.src.source).save(jpg, "JPEG", quality=92)
+                        _turned(open_upright(p.src.source), p.rotation).save(jpg, "JPEG", quality=92)
                     else:
                         doc = sources.get(p.src.source) or pdfium.PdfDocument(p.src.source)
                         sources[p.src.source] = doc
-                        doc[p.src.file_page - 1].render(scale=PHOTO_DPI / 72).to_pil().convert("RGB").save(
-                            jpg, "JPEG", quality=92)
+                        _turned(doc[p.src.file_page - 1].render(scale=PHOTO_DPI / 72).to_pil().convert("RGB"),
+                                p.rotation).save(jpg, "JPEG", quality=92)
         for doc in sources.values():
             doc.close()
         sources.clear()

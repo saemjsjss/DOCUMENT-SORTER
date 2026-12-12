@@ -115,3 +115,45 @@ def test_image_page_saved_at_a4_size(tmp_path):
     out = write_case([res(0, Category.ECA, img, from_image=True)], tmp_path / "out", "X")
     pg = pdfium.PdfDocument(out / "18 ECA.pdf")[0]
     assert max(pg.get_width(), pg.get_height()) <= 842 + 1
+
+
+def _rendered_size(pdf_path: Path) -> tuple[int, int]:
+    doc = pdfium.PdfDocument(pdf_path)
+    img = doc[0].render(scale=0.2).to_pil()
+    doc.close()
+    return img.size
+
+
+def test_rotated_pdf_page_saved_turned(tmp_path):
+    src = one_page_pdf(tmp_path / "p.pdf")
+    p = res(0, Category.PASSPORT, src)
+    p.rotation = 90
+    out = write_case([p], tmp_path / "out", folder_name("RINA KHAN", D))
+    w, h = _rendered_size(out / "1 PASSPORT.pdf")
+    assert w > h
+
+
+def test_rotation_adds_to_existing_page_rotate(tmp_path):
+    src = one_page_pdf(tmp_path / "p.pdf")
+    doc = pdfium.PdfDocument(src)
+    doc[0].set_rotation(90)
+    doc.save(tmp_path / "r.pdf")
+    doc.close()
+    p = res(0, Category.PASSPORT, tmp_path / "r.pdf")
+    p.rotation = 90
+    out = write_case([p], tmp_path / "out", folder_name("RINA KHAN", D))
+    saved = pdfium.PdfDocument(out / "1 PASSPORT.pdf")
+    assert saved[0].get_rotation() == 180
+    saved.close()
+
+
+def test_rotated_image_page_saved_turned(tmp_path):
+    img = tmp_path / "a.png"
+    Image.new("RGB", (400, 800), (90, 90, 90)).save(img)
+    p = res(0, Category.PHOTO, img, from_image=True)
+    p.rotation = 270
+    out = write_case([p], tmp_path / "out", folder_name("RINA KHAN", D))
+    w, h = _rendered_size(out / "2 PHOTO.pdf")
+    assert w > h
+    jw, jh = Image.open(out / "2 PHOTO.jpg").size
+    assert jw > jh
