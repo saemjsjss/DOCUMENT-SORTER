@@ -1,0 +1,166 @@
+"""What the review page calls (through pywebview's js_api, or the dev bridge). JSON-safe in and out."""
+
+from __future__ import annotations
+
+import base64
+import io
+import os
+import threading
+from collections.abc import Callable
+from datetime import date
+from pathlib import Path
+
+import pypdfium2 as pdfium
+from PIL import Image
+
+from .categories import LABELS, Category
+from .page_rules import guess_page
+from .reader import InputError, OcrEngine, OcrFn, ReadPage, check_inputs, list_inputs, read_case
+from .review import ReviewState
+from .sorter import sort_case
+from .writer import default_root, folder_name, write_case
+
+PUBLIC = ("categories", "pick_input", "start", "state", "page_image", "set_category", "move_within_file",
+          "put_remaining_in_others", "save", "open_folder")
+VIEW_DPI = 110
+
+
+def _data_url(jpeg: bytes) -> str:
+    return "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
+
+
+class Api:
+    def __init__(self, ocr_factory: Callable[[], OcrFn] = OcrEngine, today: Callable[[], date] = date.today,
+                 root: Path | None = None):
+        self._ocr_factory = ocr_factory
+        self._today = today
+        self._root = root
+        self._lock = threading.Lock()
+        self._reset()
+
+    def _reset(self) -> None:
+        self._total = 0
+        self._provisional: list[dict] = []
+        self._read_pages: list[ReadPage] = []
+        self._review: ReviewState | None = None
+        self._error: str | None = None
+        self._finished = False
+
+    # ---- input ----
+    def categories(self) -> list[dict]:
+        return [{"n": c.value, "label": LABELS[c]} for c in Category]
+
+    def pick_input(self, folder: bool) -> str | None:
+        import webview
+
+        win = webview.windows[0]
+        if folder:
+            got = win.create_file_dialog(webview.FOLDER_DIALOG)
+        else:
+            got = win.create_file_dialog(webview.OPEN_DIALOG, file_types=("PDF files (*.pdf)", "All files (*.*)"))
+        return got[0] if got else None
+
+    def start(self, path: str) -> dict:
+        try:
+            total = check_inputs(list_inputs(Path(path)))
+        except InputError as e:
+            return {"error": str(e)}
+        with self._lock:
+            self._reset()
+            self._total = total
+        threading.Thread(target=self._work, args=(Path(path),), daemon=True).start()
+        return {"total": total}
+
+    def _work(self, path: Path) -> None:
+        today = self._today()
+
+        def on_page(p: ReadPage) -> None:
+            g = guess_page(p.reading, today)
+            with self._lock:
+                self._read_pages.append(p)
+                self._provisional.append({"index": len(self._provisional), "thumb": _data_url(p.thumb_jpeg),
+                                          "category": g.category.value if g.category else None, "check": None,
+                                          "group": None, "order": len(self._provisional)})
+
+        try:
+            case = read_case(path, self._ocr_factory(), on_page=on_page, today=today)
+            review = ReviewState(sort_case(case, today))
+            with self._lock:
+                self._review = review
+        except Exception as e:  # shown on screen; never a silent crash
+            with self._lock:
+                self._error = f"{type(e).__name__}: {e}"
+        finally:
+            with self._lock:
+                self._finished = True
+
+    # ---- review ----
+    def state(self, student_name: str | None = None) -> dict:
+        with self._lock:
+            r = self._review
+            if r is None:
+                return {"done": len(self._provisional), "total": self._total, "finished": self._finished,
+                        "error": self._error, "warnings": [], "test_line": "", "student_name": "",
+                        "pages": list(self._provisional), "files": [], "blockers": ["Still reading"]}
+            name = r.result.student_name if student_name is None else student_name
+            return {
+                "done": len(r.pages), "total": self._total, "finished": True, "error": self._error,
+                "warnings": r.result.warnings, "test_line": r.result.test_line,
+                "student_name": r.result.student_name,
+                "pages": [{"index": p.index, "thumb": _data_url(p.thumb_jpeg),
+                           "category": p.category.value if p.category else None,
+                           "check": p.check.value if p.check else None, "group": p.group, "order": p.order}
+                          for p in r.pages],
+                "files": [[c.value, n] for c, n in r.files()],
+                "blockers": r.blockers(name),
+            }
+
+    def page_image(self, index: int) -> str:
+        with self._lock:
+            src = self._read_pages[index].src
+        if src.from_image:
+            with Image.open(src.source) as im:
+                img = im.convert("RGB")
+            img.thumbnail((int(8.3 * VIEW_DPI), int(11.7 * VIEW_DPI)))
+        else:
+            pdf = pdfium.PdfDocument(src.source)
+            try:
+                img = pdf[src.file_page - 1].render(scale=VIEW_DPI / 72).to_pil().convert("RGB")
+            finally:
+                pdf.close()
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=80)
+        return _data_url(buf.getvalue())
+
+    def _edit(self, fn: Callable[[ReviewState], object]) -> dict:
+        with self._lock:
+            if self._review is not None:
+                fn(self._review)
+        return self.state()
+
+    def set_category(self, index: int, n: int, whole_group: bool) -> dict:
+        return self._edit(lambda r: r.set_category(index, Category(n), whole_group))
+
+    def move_within_file(self, index: int, new_pos: int) -> dict:
+        return self._edit(lambda r: r.move_within_file(index, new_pos))
+
+    def put_remaining_in_others(self) -> dict:
+        return self._edit(lambda r: r.put_remaining_in_others())
+
+    def save(self, student_name: str) -> dict:
+        with self._lock:
+            r = self._review
+            if r is None:
+                return {"error": "Still reading"}
+            blockers = r.blockers(student_name)
+            if blockers:
+                return {"error": "; ".join(blockers)}
+            pages = list(r.pages)
+        try:
+            out = write_case(pages, self._root or default_root(), folder_name(student_name, self._today()))
+        except (OSError, ValueError) as e:
+            return {"error": f"Could not save: {e}"}
+        return {"folder": str(out)}
+
+    def open_folder(self, path: str) -> None:
+        os.startfile(path)  # noqa: S606 (Windows only, local folder the app just wrote)
