@@ -1,3 +1,16 @@
+# Document Sorter 0.2.1 (13 Dec 2026)
+
+Fixes from a code review of 0.2.0.
+
+- **Right page in the big view:** pressing the arrow keys quickly could leave the big view showing an
+  earlier page than the one highlighted. It now always shows the highlighted page.
+- **A failed read no longer traps the screen:** if a scan cannot be read, an "Open another scan"
+  button takes staff back to the start, and closing the app no longer warns about unsaved work.
+- **Saving again replaces the saved copy:** after Save, any change (a category, a rotation, the name)
+  turns the button into "Save changes (replaces the saved copy)" and closing warns again. Saving
+  replaces the earlier folder instead of making a second "(2)" folder. If the save folder was changed
+  in between, the first copy is kept. "Sort next student" fully closes the saved student.
+
 # Document Sorter 0.2.0 (12 Dec 2026)
 
 Everyday features asked for after testing 0.1.0 on two office PCs (under 2 min per scan on ASHIR's PC).

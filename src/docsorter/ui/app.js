@@ -52,7 +52,14 @@ function render() {
   }).join("");
   if (!nameTouched && st.student_name) $("name").value = st.student_name;
   $("blockers").innerHTML = st.blockers.map((b) => `<li>${b}</li>`).join("");
-  $("save").disabled = !st.finished || st.blockers.length > 0;
+  const savedClean = st.saved_to && !st.unsaved;  // saved, and nothing changed since
+  $("save").disabled = !st.finished || st.blockers.length > 0 || savedClean;
+  $("save").textContent = st.saved_to ? "Save changes (replaces the saved copy)" : "Save";
+  $("save").hidden = st.failed;
+  $("failed").hidden = !st.failed;
+  $("saved").hidden = !st.saved_to;
+  if (st.saved_to) $("open-saved").onclick = () => call("open_folder", st.saved_to);
+  if (st.saved_to) $("saved-path").textContent = st.saved_to + (st.unsaved ? " – changed since, not saved yet" : "");
   renderPicker();
 }
 
@@ -62,7 +69,10 @@ async function select(i) {
   render();
   const el = document.querySelector(`.thumb[data-i="${i}"]`);
   if (el) el.scrollIntoView({ block: "nearest" });
-  if (st.finished || i < st.done) $("big").src = await call("page_image", i);
+  if (st.finished || i < st.done) {
+    const img = await call("page_image", i);
+    if (sel === i) $("big").src = img;  // a later click may have moved on while this page was drawn
+  }
 }
 
 async function rotate() {
@@ -70,7 +80,8 @@ async function rotate() {
   st = await call("rotate", sel);
   st.blockers = (await call("state", $("name").value)).blockers;
   render();
-  $("big").src = await call("page_image", sel);
+  const i = sel, img = await call("page_image", i);
+  if (sel === i) $("big").src = img;
 }
 
 async function showSaveRoot() { $("save-root").textContent = await call("save_root"); }
@@ -162,10 +173,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("save").onclick = async () => {
     const r = await call("save", $("name").value);
     if (r.error) { alert(r.error); return; }
-    $("saved-path").textContent = r.folder; $("saved").hidden = false; $("save").disabled = true;
-    $("open-saved").onclick = () => call("open_folder", r.folder);
+    await refresh();
   };
-  $("next").onclick = showStart;
+  const backToStart = async () => { await call("clear"); showStart(); };
+  $("next").onclick = backToStart;
+  $("back").onclick = backToStart;
 
   // Drag a page inside a file in the summary to reorder it.
   let dragI = null;

@@ -58,7 +58,10 @@ def _image_pdf(path: Path, rotation: int = 0) -> pdfium.PdfDocument:
     return pdfium.PdfDocument(buf.getvalue())
 
 
-def write_case(pages: Sequence[PageResult], root: Path, name: str, allow_check: bool = False) -> Path:
+def write_case(pages: Sequence[PageResult], root: Path, name: str, allow_check: bool = False,
+               replace: Path | None = None) -> Path:
+    """Write into a hidden folder, then rename it into place. `replace` is a folder this app saved
+    earlier for the same student: it is swapped out only after the new copy is complete."""
     if not allow_check and any(p.category is None for p in pages):
         raise ValueError("unsorted pages")
     groups: dict[str, list[PageResult]] = {}
@@ -103,8 +106,19 @@ def write_case(pages: Sequence[PageResult], root: Path, name: str, allow_check: 
         for doc in sources.values():
             doc.close()
         sources.clear()
-        final = unique_folder(root, name)
-        partial.rename(final)
+        old = None
+        if replace is not None and replace.is_dir():
+            old = replace.with_name(f".{replace.name}.old-{partial.name.rsplit('-', 1)[-1]}")
+            replace.rename(old)  # fails if a file in it is open: the saved copy stays as it was
+        try:
+            final = unique_folder(root, name)
+            partial.rename(final)
+        except BaseException:
+            if old is not None:
+                old.rename(replace)
+            raise
+        if old is not None:
+            shutil.rmtree(old, ignore_errors=True)
         return final
     except BaseException:
         for doc in sources.values():

@@ -131,7 +131,7 @@ def test_start_unexpected_error_returned(tmp_path, monkeypatch):
 def test_about_reports_version():
     import docsorter
 
-    assert Api().about()["version"] == "0.2.0" == getattr(docsorter, "__version__", None)
+    assert Api().about()["version"] == "0.2.1" == getattr(docsorter, "__version__", None)
 
 
 def test_save_root_defaults_to_documents():
@@ -277,3 +277,90 @@ def test_dropped_path_one_item_only():
     path, err = dropped_path(two)
     assert path is None and "2 files" in err
     assert dropped_path({"dataTransfer": {"files": []}}) == (None, None)
+
+
+def failed(tmp_path, monkeypatch) -> Api:
+    import docsorter.api as mod
+
+    def broken(case, today):
+        raise OSError("scan.pdf moved away")
+
+    monkeypatch.setattr(mod, "sort_case", broken)
+    api = api_for(tmp_path)
+    api.start(str(make_pdf(tmp_path / "scan.pdf", [100, 150])))
+    wait_until(lambda: api.state()["finished"])
+    return api
+
+
+def test_failed_read_is_not_unsaved_work(tmp_path, monkeypatch):
+    api = failed(tmp_path, monkeypatch)
+    s = api.state()
+    assert "moved away" in s["error"]
+    assert s["blockers"] == ["Reading failed - open the scan again"] and s["failed"] is True
+    assert not api.has_unsaved()
+
+
+def test_clear_goes_back_to_nothing_open(tmp_path, monkeypatch):
+    api = failed(tmp_path, monkeypatch)
+    assert api.clear() == {"cleared": True}
+    s = api.state()
+    assert s["total"] == 0 and s["pages"] == [] and s["error"] is None
+
+
+def test_clear_refused_while_reading(tmp_path):
+    api = api_for(tmp_path)
+    api._running = True
+    assert api.clear() == {"cleared": False}
+
+
+def test_saved_student_is_cleared_for_the_next(tmp_path):
+    api = started(tmp_path)
+    api.put_remaining_in_others()
+    api.save("RINA KHAN")
+    api.clear()
+    assert api.state()["total"] == 0  # a reload no longer brings the saved student back
+
+
+def test_edit_after_save_is_unsaved_again(tmp_path):
+    api = started(tmp_path)
+    api.put_remaining_in_others()
+    api.save("RINA KHAN")
+    assert api.state("RINA KHAN")["unsaved"] is False
+    s = api.rotate(0)
+    assert s["unsaved"] is True and api.has_unsaved()
+
+
+def test_new_name_after_save_is_unsaved(tmp_path):
+    api = started(tmp_path)
+    api.put_remaining_in_others()
+    api.save("RINA KHAN")
+    assert api.state("RINA KHAN")["unsaved"] is False
+    assert api.state("RINA KHANOM")["unsaved"] is True
+
+
+def test_save_again_replaces_the_saved_folder(tmp_path):
+    api = started(tmp_path)
+    api.put_remaining_in_others()
+    first = Path(api.save("RINA KHAN")["folder"])
+    api.rotate(0)
+    second = Path(api.save("RINA KHAN")["folder"])
+    assert second == first
+    assert [p.name for p in (tmp_path / "out").iterdir()] == ["RINA KHAN 2026-12-11"]
+
+
+def test_save_again_with_new_name_moves_the_folder(tmp_path):
+    api = started(tmp_path)
+    api.put_remaining_in_others()
+    api.save("RINA KHAN")
+    second = Path(api.save("RINA KHANOM")["folder"])
+    assert [p.name for p in (tmp_path / "out").iterdir()] == ["RINA KHANOM 2026-12-11"]
+    assert (second / "1 PASSPORT.pdf").exists()
+
+
+def test_save_again_to_another_folder_keeps_the_first_copy(tmp_path):
+    api = started(tmp_path)
+    api.put_remaining_in_others()
+    first = Path(api.save("RINA KHAN")["folder"])
+    api.set_save_root(str(tmp_path / "shared"))
+    second = Path(api.save("RINA KHAN")["folder"])
+    assert first.is_dir() and second.parent == tmp_path / "shared"

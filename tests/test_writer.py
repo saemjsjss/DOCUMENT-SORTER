@@ -157,3 +157,45 @@ def test_rotated_image_page_saved_turned(tmp_path):
     assert w > h
     jw, jh = Image.open(out / "2 PHOTO.jpg").size
     assert jw > jh
+
+
+def test_replace_swaps_the_old_folder(tmp_path):
+    a = one_page_pdf(tmp_path / "a.pdf")
+    first = write_case([res(0, Category.PASSPORT, a)], tmp_path / "out", "X")
+    second = write_case([res(0, Category.ECA, a)], tmp_path / "out", "X", replace=first)
+    assert second == first
+    assert sorted(p.name for p in second.iterdir()) == ["18 ECA.pdf"]
+    assert [p.name for p in (tmp_path / "out").iterdir()] == ["X"]
+
+
+def test_replace_keeps_old_folder_when_writing_fails(tmp_path, monkeypatch):
+    a = one_page_pdf(tmp_path / "a.pdf")
+    first = write_case([res(0, Category.PASSPORT, a)], tmp_path / "out", "X")
+    a.unlink()
+    with pytest.raises(FileNotFoundError):
+        write_case([res(0, Category.ECA, a)], tmp_path / "out", "X", replace=first)
+    assert sorted(p.name for p in first.iterdir()) == ["1 PASSPORT.pdf"]
+    assert [p.name for p in (tmp_path / "out").iterdir()] == ["X"]
+
+
+def test_replace_of_missing_folder_just_writes(tmp_path):
+    a = one_page_pdf(tmp_path / "a.pdf")
+    gone = tmp_path / "out" / "OLD"
+    out = write_case([res(0, Category.PASSPORT, a)], tmp_path / "out", "X", replace=gone)
+    assert out.name == "X" and (out / "1 PASSPORT.pdf").exists()
+
+
+def test_replace_puts_old_folder_back_when_final_rename_fails(tmp_path, monkeypatch):
+    import docsorter.writer as mod
+
+    a = one_page_pdf(tmp_path / "a.pdf")
+    first = write_case([res(0, Category.PASSPORT, a)], tmp_path / "out", "X")
+
+    def boom(root, name):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(mod, "unique_folder", boom)
+    with pytest.raises(PermissionError):
+        write_case([res(0, Category.ECA, a)], tmp_path / "out", "X", replace=first)
+    assert [p.name for p in (tmp_path / "out").iterdir()] == ["X"]
+    assert sorted(p.name for p in first.iterdir()) == ["1 PASSPORT.pdf"]

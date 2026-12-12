@@ -23,7 +23,7 @@ from .writer import default_root, folder_name, write_case
 
 PUBLIC = ("categories", "pick_input", "start", "state", "page_image", "set_category", "move_within_file",
           "put_remaining_in_others", "save", "open_folder", "about",
-          "save_root", "set_save_root", "pick_save_root", "cancel", "has_unsaved", "rotate")
+          "save_root", "set_save_root", "pick_save_root", "cancel", "has_unsaved", "rotate", "clear")
 VIEW_DPI = 110
 
 
@@ -56,6 +56,8 @@ class Api:
         self._review: ReviewState | None = None
         self._error: str | None = None
         self._finished = False
+        self._saved_to: Path | None = None  # the folder this student was last saved to
+        self._saved_name = ""
 
     def about(self) -> dict:
         return {"version": __version__, "save_root": self.save_root()}
@@ -150,6 +152,7 @@ class Api:
                 cancelled = self._cancel
                 if not cancelled:
                     self._error = f"{type(e).__name__}: {e}"
+                    self._dirty = False  # nothing here can be saved
             if cancelled:
                 self._drop_cancelled()
         finally:
@@ -174,14 +177,25 @@ class Api:
         with self._lock:
             return self._dirty
 
+    def clear(self) -> dict:
+        """Close the current student (after Save, or after a failed read) so the start screen is empty."""
+        with self._lock:
+            if self._running:
+                return {"cleared": False}
+            self._reset()
+            self._dirty = False
+            return {"cleared": True}
+
     # ---- review ----
     def state(self, student_name: str | None = None) -> dict:
         with self._lock:
             r = self._review
             if r is None:
+                failed = self._finished and self._error is not None
                 return {"done": len(self._provisional), "total": self._total, "finished": self._finished,
                         "error": self._error, "warnings": [], "test_line": "", "student_name": "",
-                        "pages": list(self._provisional), "files": [], "blockers": ["Still reading"]}
+                        "pages": list(self._provisional), "files": [], "unsaved": False, "saved_to": None, "failed": failed,
+                        "blockers": ["Reading failed - open the scan again" if failed else "Still reading"]}
             name = r.result.student_name if student_name is None else student_name
             return {
                 "done": len(r.pages), "total": self._total, "finished": True, "error": self._error,
@@ -194,6 +208,8 @@ class Api:
                           for p in r.pages],
                 "files": [[c.value, n] for c, n in r.files()],
                 "blockers": r.blockers(name),
+                "unsaved": self._dirty or (self._saved_to is not None and name.strip() != self._saved_name),
+                "saved_to": str(self._saved_to) if self._saved_to else None, "failed": False,
             }
 
     def page_image(self, index: int) -> str:
@@ -219,6 +235,7 @@ class Api:
         with self._lock:
             if self._review is not None:
                 fn(self._review)
+                self._dirty = True
         return self.state()
 
     def set_category(self, index: int, n: int, whole_group: bool) -> dict:
@@ -242,12 +259,15 @@ class Api:
             if blockers:
                 return {"error": "; ".join(blockers)}
             pages = list(r.pages)
+            # Re-saving replaces this student's earlier copy, unless staff have since picked another folder.
+            replace = self._saved_to if self._saved_to and self._saved_to.parent == self._root else None
         try:
-            out = write_case(pages, self._root, folder_name(student_name, self._today()))
+            out = write_case(pages, self._root, folder_name(student_name, self._today()), replace=replace)
         except Exception as e:  # noqa: BLE001 - e.g. a source PDF moved away: tell staff, nothing half-saved
             return {"error": f"Could not save: {e}"}
         with self._lock:
             self._dirty = False
+            self._saved_to, self._saved_name = out, student_name.strip()
         return {"folder": str(out)}
 
     def open_folder(self, path: str) -> None:
