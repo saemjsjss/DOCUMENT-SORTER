@@ -93,3 +93,17 @@ def test_group_category_unknown_is_none():
 def test_display_name_from_mrz():
     _, _, _, classes = run(passport())
     assert display_name(classes) == "RINA KHAN"
+
+
+def test_nid_pairing_stops_at_file_boundary():
+    t = nid_translation("RINA KHAN").model_copy(update={"source_file": "a.pdf"})
+    o = nid_original().model_copy(update={"source_file": "b.pdf"})
+    groups, *_ = run(passport(), t, o)
+    assert [g.pages for g in groups] == [[1], [2]]
+
+
+def test_nid_merge_stops_at_file_boundary():
+    o = nid_original("RINA KHAN").model_copy(update={"source_file": "a.pdf"})
+    t = nid_translation("RINA KHAN").model_copy(update={"source_file": "b.pdf"})
+    groups, *_ = run(passport(), o, t)
+    assert [g.pages for g in groups] == [[1], [2]]

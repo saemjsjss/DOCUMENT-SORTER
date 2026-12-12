@@ -107,3 +107,11 @@ def test_check_files_only_with_allow_check(tmp_path):
     out = write_case([res(0, None, a, check=CheckReason.NOT_SORTED), res(1, None, b, check=CheckReason.OWNER_UNKNOWN)],
                      tmp_path / "out", "X", allow_check=True)
     assert sorted(p.name for p in out.iterdir()) == ["CHECK - NID OWNER UNKNOWN.pdf", "CHECK - NOT SORTED.pdf"]
+
+
+def test_image_page_saved_at_a4_size(tmp_path):
+    img = tmp_path / "phone.jpg"
+    Image.new("RGB", (4000, 3000), (10, 20, 30)).save(img)
+    out = write_case([res(0, Category.ECA, img, from_image=True)], tmp_path / "out", "X")
+    pg = pdfium.PdfDocument(out / "18 ECA.pdf")[0]
+    assert max(pg.get_width(), pg.get_height()) <= 842 + 1

@@ -107,7 +107,8 @@ def group_and_assign(readings: list[PageReading], guesses: list[PageGuess],
         if guesses[i].kind in OWNED and guesses[i].test is None:
             g = [i]
             nxt = i + 1
-            if (nxt < n and len(readings[i].lines) >= ENGLISH_LINES and len(readings[nxt].lines) < ENGLISH_LINES
+            if (nxt < n and readings[nxt].source_file == readings[i].source_file
+                    and len(readings[i].lines) >= ENGLISH_LINES and len(readings[nxt].lines) < ENGLISH_LINES
                     and guesses[nxt].kind in OWNED | {PageKind.IGNORED} and guesses[nxt].test is None):
                 g.append(nxt)
             raw.append(g)
@@ -131,7 +132,8 @@ def group_and_assign(readings: list[PageReading], guesses: list[PageGuess],
         # Same person, touching, same kind: one document (its original came before the translation).
         # A parent's NID next to that parent's death certificate stays two documents.
         if (groups and w != "unknown" and merged[-1] == w and groups[-1][-1] + 1 == g[0]
-                and is_death(groups[-1]) == is_death(g)):
+                and is_death(groups[-1]) == is_death(g)
+                and readings[groups[-1][-1]].source_file == readings[g[0]].source_file):
             groups[-1] = groups[-1] + g
         else:
             groups.append(g)

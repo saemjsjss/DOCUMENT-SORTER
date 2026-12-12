@@ -11,11 +11,10 @@ from datetime import date
 from pathlib import Path
 
 import pypdfium2 as pdfium
-from PIL import Image
 
 from .categories import LABELS, Category
 from .page_rules import guess_page
-from .reader import InputError, OcrEngine, OcrFn, ReadPage, check_inputs, list_inputs, read_case
+from .reader import InputError, OcrEngine, OcrFn, ReadPage, check_inputs, list_inputs, open_upright, read_case
 from .review import ReviewState
 from .sorter import sort_case
 from .writer import default_root, folder_name, write_case
@@ -36,6 +35,7 @@ class Api:
         self._today = today
         self._root = root
         self._lock = threading.Lock()
+        self._running = False
         self._reset()
 
     def _reset(self) -> None:
@@ -61,10 +61,16 @@ class Api:
         return got[0] if got else None
 
     def start(self, path: str) -> dict:
+        with self._lock:
+            if self._running:
+                return {"error": "Still reading the previous scan - wait for it to finish."}
+            self._running = True
         try:
             total = check_inputs(list_inputs(Path(path)))
-        except InputError as e:
-            return {"error": str(e)}
+        except Exception as e:  # noqa: BLE001 - any failure is shown to staff, never a silent no-op
+            with self._lock:
+                self._running = False
+            return {"error": str(e) if isinstance(e, InputError) else f"Cannot open {path}: {e}"}
         with self._lock:
             self._reset()
             self._total = total
@@ -93,6 +99,7 @@ class Api:
         finally:
             with self._lock:
                 self._finished = True
+                self._running = False
 
     # ---- review ----
     def state(self, student_name: str | None = None) -> dict:
@@ -117,10 +124,9 @@ class Api:
 
     def page_image(self, index: int) -> str:
         with self._lock:
-            src = self._read_pages[index].src
+            src = self._review.pages[index].src if self._review else self._read_pages[index].src
         if src.from_image:
-            with Image.open(src.source) as im:
-                img = im.convert("RGB")
+            img = open_upright(src.source)
             img.thumbnail((int(8.3 * VIEW_DPI), int(11.7 * VIEW_DPI)))
         else:
             pdf = pdfium.PdfDocument(src.source)
@@ -158,7 +164,7 @@ class Api:
             pages = list(r.pages)
         try:
             out = write_case(pages, self._root or default_root(), folder_name(student_name, self._today()))
-        except (OSError, ValueError) as e:
+        except Exception as e:  # noqa: BLE001 - e.g. a source PDF moved away: tell staff, nothing half-saved
             return {"error": f"Could not save: {e}"}
         return {"folder": str(out)}
 

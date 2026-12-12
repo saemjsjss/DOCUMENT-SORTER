@@ -112,3 +112,27 @@ def test_sources_recorded(tmp_path):
 def test_missing_file_raises_input_error(tmp_path):
     with pytest.raises(InputError, match="nope.pdf"):
         check_inputs(list_inputs(tmp_path / "nope.pdf"))
+
+
+def test_exif_rotated_photo_is_upright(tmp_path):
+    img = Image.new("RGB", (400, 300), (255, 255, 255))  # stored landscape...
+    img.paste((0, 0, 0), (0, 0, 200, 300))
+    exif = Image.Exif()
+    exif[0x0112] = 6  # ...shown portrait (rotate 90)
+    img.save(tmp_path / "p.jpg", exif=exif)
+    r = read_case(tmp_path, FakeOcr({}), today=TODAY).pages[0].reading
+    assert r.height > r.width
+
+
+def test_truncated_image_raises_input_error(tmp_path):
+    Image.new("RGB", (800, 600), (10, 200, 30)).save(tmp_path / "good.jpg", quality=95)
+    data = (tmp_path / "good.jpg").read_bytes()
+    (tmp_path / "half.jpg").write_bytes(data[: len(data) // 2])
+    with pytest.raises(InputError, match="half.jpg"):
+        check_inputs([tmp_path / "half.jpg"])
+
+
+def test_huge_pdf_page_rendered_at_capped_size(tmp_path):
+    Image.new("RGB", (4000, 3000), (200, 200, 200)).save(tmp_path / "big.pdf", "PDF", resolution=72)  # 55x41 inch page
+    r = read_case(tmp_path / "big.pdf", FakeOcr({}), today=TODAY).pages[0].reading
+    assert max(r.width, r.height) <= int(14 * 150)

@@ -93,3 +93,36 @@ def test_devserver_binds_localhost_and_calls_api(tmp_path):
             assert e.code == 404
     finally:
         server.shutdown()
+
+
+class SlowOcr(FakeOcr):
+    def __call__(self, rgb, y_offset=0):
+        time.sleep(0.3)
+        return super().__call__(rgb, y_offset)
+
+
+def test_second_start_refused_while_reading(tmp_path):
+    api = Api(ocr_factory=lambda: SlowOcr({}), today=lambda: TODAY, root=tmp_path / "out")
+    pdf = str(make_pdf(tmp_path / "scan.pdf", [100, 150, 160]))
+    assert "total" in api.start(pdf)
+    assert "error" in api.start(pdf)
+    wait_until(lambda: api.state()["finished"])
+    assert api.state()["total"] == 3 and len(api.state()["pages"]) == 3
+
+
+def test_save_error_returned_not_raised(tmp_path):
+    api = started(tmp_path)
+    api.put_remaining_in_others()
+    (tmp_path / "scan.pdf").unlink()  # source moved away between reading and saving
+    r = api.save("RINA KHAN")
+    assert "error" in r and not list((tmp_path / "out").glob("RINA*"))
+
+
+def test_start_unexpected_error_returned(tmp_path, monkeypatch):
+    import docsorter.api as mod
+
+    def boom(path):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(mod, "list_inputs", boom)
+    assert "denied" in api_for(tmp_path).start(str(tmp_path))["error"]

@@ -49,3 +49,9 @@ def test_soft_absorbs_next_ignored_page():
 
 def test_soft_does_not_absorb_certificate():
     assert run([(page("x"), K.IGNORED, C.ECA), (page("CERTIFICATE of merit"), K.IGNORED, None)]) == [C.ECA, None]
+
+
+def test_no_join_across_files():
+    a = page("TRADE LICENSE").model_copy(update={"source_file": "trade.pdf"})
+    b = page("xx").model_copy(update={"source_file": "transcript.jpg"})
+    assert apply_continuations([a, b], [K.TRADE_LICENSE, K.IGNORED], [C.TRADE_LICENCE, None]) == [C.TRADE_LICENCE, None]

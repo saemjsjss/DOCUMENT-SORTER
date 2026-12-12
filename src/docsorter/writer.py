@@ -13,10 +13,12 @@ from pathlib import Path
 import pypdfium2 as pdfium
 from PIL import Image
 
+from .reader import open_upright
 from .categories import CHECK_FILE, Category, CheckReason, file_stem
 from .sorter import PageResult
 
 PHOTO_DPI = 200
+A4_INCHES = (8.27, 11.69)
 
 
 def default_root() -> Path:
@@ -41,9 +43,14 @@ def unique_folder(root: Path, name: str) -> Path:
 
 
 def _image_pdf(path: Path) -> pdfium.PdfDocument:
+    """An image as one PDF page no bigger than A4 (Pillow's default 72 dpi makes a phone photo 55 inches wide)."""
+    img = open_upright(path)
+    w, h = img.size
+    short, long_ = A4_INCHES
+    page_w, page_h = (long_, short) if w > h else (short, long_)  # landscape photo -> landscape A4
+    dpi = max(w / page_w, h / page_h, 72)
     buf = io.BytesIO()
-    with Image.open(path) as im:
-        im.convert("RGB").save(buf, format="PDF")
+    img.save(buf, format="PDF", resolution=dpi)
     return pdfium.PdfDocument(buf.getvalue())
 
 
@@ -80,8 +87,7 @@ def write_case(pages: Sequence[PageResult], root: Path, name: str, allow_check: 
                 for n, p in enumerate(items, start=1):
                     jpg = partial / (f"{stem}.jpg" if n == 1 else f"{stem} ({n}).jpg")
                     if p.src.from_image:
-                        with Image.open(p.src.source) as im:
-                            im.convert("RGB").save(jpg, "JPEG", quality=92)
+                        open_upright(p.src.source).save(jpg, "JPEG", quality=92)
                     else:
                         doc = sources.get(p.src.source) or pdfium.PdfDocument(p.src.source)
                         sources[p.src.source] = doc

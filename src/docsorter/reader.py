@@ -12,12 +12,13 @@ from pathlib import Path
 
 import numpy as np
 import pypdfium2 as pdfium
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from hklv_extract.classify import PageKind, classify_page
 from hklv_ocr.reading import Barcode, LayoutBlock, PageReading, TextLine
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
+MAX_PAGE_INCHES = 14  # a PDF page bigger than this (e.g. a photo saved at 72 dpi) is rendered smaller
 MRZ_STRIP = 0.6  # page 1: read only the bottom 40%, where the passport MRZ lines are
 THUMB_WIDTH = 160
 
@@ -82,8 +83,9 @@ def check_inputs(files: list[Path]) -> int:
         elif f.suffix.lower() in IMAGE_EXT:
             try:
                 with Image.open(f) as im:
-                    im.verify()
-            except (UnidentifiedImageError, OSError) as e:
+                    im.draft("RGB", (400, 400))  # decode a small version: catches truncated files cheaply
+                    im.load()
+            except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as e:
                 raise InputError(f"Cannot open {f.name}: it is not a readable image.") from e
             total += 1
         else:
@@ -97,15 +99,22 @@ def _render(files: list[Path], dpi: int) -> Iterator[tuple[PageSource, np.ndarra
             pdf = pdfium.PdfDocument(f)
             try:
                 for i in range(len(pdf)):
-                    img = pdf[i].render(scale=dpi / 72).to_pil().convert("RGB")
+                    w_pt, h_pt = pdf[i].get_size()
+                    scale = min(dpi / 72, MAX_PAGE_INCHES * dpi / max(w_pt, h_pt, 1))
+                    img = pdf[i].render(scale=scale).to_pil().convert("RGB")
                     yield PageSource(f, i + 1, False), np.asarray(img)
             finally:
                 pdf.close()
         else:
-            with Image.open(f) as im:
-                img = im.convert("RGB")
+            img = open_upright(f)
             img.thumbnail((int(8.3 * dpi), int(11.7 * dpi)))  # phone photos: bring to page size
             yield PageSource(f, 1, True), np.asarray(img)
+
+
+def open_upright(path: Path) -> Image.Image:
+    """Open an image the way it is shown: phones store portrait shots sideways plus an EXIF tag."""
+    with Image.open(path) as im:
+        return ImageOps.exif_transpose(im).convert("RGB")
 
 
 class OcrEngine:
