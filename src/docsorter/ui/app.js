@@ -86,7 +86,12 @@ async function cancelReading() {
   if (!(await call("cancel")).cancelled) return;
   $("cancel").disabled = true; $("progress").textContent = "Stopping…";
   if (polling) { clearInterval(polling); polling = null; }
-  while ((await call("state")).total) await new Promise((r) => setTimeout(r, 300));
+  for (let i = 0; i < 100; i++) {  // up to 30 s
+    const s = await call("state");
+    if (!s.total) break;
+    if (s.finished) { $("cancel").disabled = false; polling = setInterval(refresh, 500); refresh(); return; }
+    await new Promise((r) => setTimeout(r, 300));
+  }
   $("cancel").disabled = false;
   showStart();
 }
@@ -131,7 +136,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   cats = await call("categories");
   if ((await call("state")).total) showReview();  // the page was reloaded mid-review: carry on
   showSaveRoot();
-  window.onDropped = (path) => { if ($("review").hidden) open(path); };
+  window.onDropped = (path, error) => {
+    if (!$("review").hidden) return;
+    if (error) { $("start-error").textContent = error; return; }
+    open(path);
+  };
   $("cancel").onclick = cancelReading;
   $("rotate").onclick = rotate;
   $("change-root").onclick = async () => {

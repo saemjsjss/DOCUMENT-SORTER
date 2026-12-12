@@ -136,27 +136,36 @@ class Api:
 
         try:
             case = read_case(path, self._ocr_factory(), on_page=on_page, today=today)
-            if self._cancel:  # Cancel pressed after the last page was read
-                raise _Cancelled
             review = ReviewState(sort_case(case, today))
-            with self._lock:
-                self._review = review
+            with self._lock:  # the last cancel check and installing the review happen together
+                cancelled = self._cancel
+                if not cancelled:
+                    self._review = review
+            if cancelled:
+                raise _Cancelled
         except _Cancelled:
-            with self._lock:
-                self._reset()
-                self._total = 0
-                self._dirty = False
+            self._drop_cancelled()
         except Exception as e:  # shown on screen; never a silent crash
             with self._lock:
-                self._error = f"{type(e).__name__}: {e}"
+                cancelled = self._cancel
+                if not cancelled:
+                    self._error = f"{type(e).__name__}: {e}"
+            if cancelled:
+                self._drop_cancelled()
         finally:
             with self._lock:
                 self._finished = True
                 self._running = False
 
+    def _drop_cancelled(self) -> None:
+        with self._lock:
+            self._reset()
+            self._total = 0
+            self._dirty = False
+
     def cancel(self) -> dict:
         with self._lock:
-            if not self._running:
+            if not self._running or self._review is not None:  # nothing reading, or already ready to review
                 return {"cancelled": False}
             self._cancel = True
             return {"cancelled": True}

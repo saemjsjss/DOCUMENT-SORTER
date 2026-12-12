@@ -236,3 +236,44 @@ def test_api_rotate_changes_thumb_and_view(tmp_path):
     data = api.page_image(0).split(",", 1)[1]
     w, h = Image.open(io.BytesIO(base64.b64decode(data))).size
     assert w > h
+
+
+def test_cancel_during_sorting_does_not_install_review(tmp_path, monkeypatch):
+    import docsorter.api as api_mod
+
+    in_sort = threading.Event()
+    release = threading.Event()
+    real = api_mod.sort_case
+
+    def slow_sort(case, today):
+        in_sort.set()
+        release.wait(10)
+        return real(case, today)
+
+    monkeypatch.setattr(api_mod, "sort_case", slow_sort)
+    api = api_for(tmp_path)
+    api.start(str(make_pdf(tmp_path / "scan.pdf", [100, 150])))
+    assert in_sort.wait(10)
+    assert api.cancel() == {"cancelled": True}
+    release.set()
+    wait_until(lambda: api.state()["finished"] or api.state()["total"] == 0)
+    wait_until(lambda: api.state()["total"] == 0)
+    assert not api.has_unsaved()
+
+
+def test_cancel_after_review_ready_is_refused(tmp_path):
+    api = started(tmp_path)
+    assert api.cancel() == {"cancelled": False}
+    assert api.state()["total"] == 2
+
+
+def test_dropped_path_one_item_only():
+    from docsorter.app import dropped_path
+
+    one = {"dataTransfer": {"files": [{"name": "a.pdf", "pywebviewFullPath": "C:\\x\\a.pdf"}]}}
+    two = {"dataTransfer": {"files": [{"name": "a.pdf", "pywebviewFullPath": "C:\\a.pdf"},
+                                      {"name": "b.pdf", "pywebviewFullPath": "C:\\b.pdf"}]}}
+    assert dropped_path(one) == ("C:\\x\\a.pdf", None)
+    path, err = dropped_path(two)
+    assert path is None and "2 files" in err
+    assert dropped_path({"dataTransfer": {"files": []}}) == (None, None)

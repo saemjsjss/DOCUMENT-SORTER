@@ -12,6 +12,15 @@ from .settings import settings_path
 UI = Path(__file__).parent / "ui" / "index.html"
 
 
+def dropped_path(event: dict) -> tuple[str | None, str | None]:
+    """(path, None) for one dropped file or folder; (None, message) when several were dropped."""
+    files = (event.get("dataTransfer") or {}).get("files") or []
+    if len(files) > 1:
+        return None, f"Drop one PDF or one folder at a time ({len(files)} files were dropped)."
+    path = files[0].get("pywebviewFullPath") if files else None
+    return (path or None), None
+
+
 def run_window(threads: int = 4) -> None:
     import webview
 
@@ -22,10 +31,9 @@ def run_window(threads: int = 4) -> None:
                                    min_size=(1100, 700))
 
     def on_drop(event: dict) -> None:
-        files = event.get("dataTransfer", {}).get("files", [])
-        path = files[0].get("pywebviewFullPath") if files else None
-        if path:
-            window.evaluate_js(f"window.onDropped && window.onDropped({json.dumps(path)})")
+        path, error = dropped_path(event)
+        if path or error:
+            window.evaluate_js(f"window.onDropped && window.onDropped({json.dumps(path)}, {json.dumps(error)})")
 
     def on_loaded() -> None:  # runs on every page load; a reload starts with no listeners
         window.dom.document.events.dragover += DOMEventHandler(lambda e: None, True, True)
