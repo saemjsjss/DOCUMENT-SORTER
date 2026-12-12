@@ -1,6 +1,6 @@
 [project]
 name = "docsorter"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Offline per-category page sorter for student document scans"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -19,6 +19,9 @@ docsorter = "docsorter.__main__:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/docsorter/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/docsorter", "src/hklv_ocr", "src/hklv_extract"]

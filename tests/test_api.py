@@ -126,3 +126,9 @@ def test_start_unexpected_error_returned(tmp_path, monkeypatch):
 
     monkeypatch.setattr(mod, "list_inputs", boom)
     assert "denied" in api_for(tmp_path).start(str(tmp_path))["error"]
+
+
+def test_about_reports_version():
+    import docsorter
+
+    assert Api().about()["version"] == "0.2.0" == getattr(docsorter, "__version__", None)

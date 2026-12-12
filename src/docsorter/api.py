@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pypdfium2 as pdfium
 
+from . import __version__
 from .categories import LABELS, Category
 from .page_rules import guess_page
 from .reader import InputError, OcrEngine, OcrFn, ReadPage, check_inputs, list_inputs, open_upright, read_case
@@ -20,7 +21,7 @@ from .sorter import sort_case
 from .writer import default_root, folder_name, write_case
 
 PUBLIC = ("categories", "pick_input", "start", "state", "page_image", "set_category", "move_within_file",
-          "put_remaining_in_others", "save", "open_folder")
+          "put_remaining_in_others", "save", "open_folder", "about")
 VIEW_DPI = 110
 
 
@@ -45,6 +46,9 @@ class Api:
         self._review: ReviewState | None = None
         self._error: str | None = None
         self._finished = False
+
+    def about(self) -> dict:
+        return {"version": __version__}
 
     # ---- input ----
     def categories(self) -> list[dict]:
