@@ -35,6 +35,7 @@ function pageLabel(p) {
 
 function render() {
   if (!st) return;
+  $("cancel").hidden = st.finished;
   $("progress").textContent = st.finished ? `${st.total} pages` : `Reading page ${st.done} of ${st.total}…`;
   $("testline").textContent = st.test_line || "";
   $("warnings").innerHTML = (st.error ? [st.error] : []).concat(st.warnings).map((w) => `<div>${w}</div>`).join("");
@@ -62,6 +63,32 @@ async function select(i) {
   const el = document.querySelector(`.thumb[data-i="${i}"]`);
   if (el) el.scrollIntoView({ block: "nearest" });
   if (st.finished || i < st.done) $("big").src = await call("page_image", i);
+}
+
+async function rotate() {
+  if (!st || !st.finished) return;
+  st = await call("rotate", sel);
+  st.blockers = (await call("state", $("name").value)).blockers;
+  render();
+  $("big").src = await call("page_image", sel);
+}
+
+async function showSaveRoot() { $("save-root").textContent = await call("save_root"); }
+
+function showStart() {
+  if (polling) { clearInterval(polling); polling = null; }
+  $("review").hidden = true; $("start").hidden = false; $("cancel").hidden = true;
+  $("progress").textContent = ""; $("testline").textContent = ""; $("warnings").innerHTML = "";
+  $("path").value = ""; st = null;
+}
+
+async function cancelReading() {
+  if (!(await call("cancel")).cancelled) return;
+  $("cancel").disabled = true; $("progress").textContent = "Stopping…";
+  if (polling) { clearInterval(polling); polling = null; }
+  while ((await call("state")).total) await new Promise((r) => setTimeout(r, 300));
+  $("cancel").disabled = false;
+  showStart();
 }
 
 async function setCategory(n) {
@@ -103,6 +130,19 @@ document.addEventListener("DOMContentLoaded", async () => {
   await bridgeReady();
   cats = await call("categories");
   if ((await call("state")).total) showReview();  // the page was reloaded mid-review: carry on
+  showSaveRoot();
+  window.onDropped = (path) => { if ($("review").hidden) open(path); };
+  $("cancel").onclick = cancelReading;
+  $("rotate").onclick = rotate;
+  $("change-root").onclick = async () => {
+    const r = await call("pick_save_root");
+    if (r && r.error) alert(r.error);
+    showSaveRoot();
+  };
+  $("about").onclick = async () => {
+    const a = await call("about");
+    alert(`Document Sorter ${a.version}\nWorks offline – nothing leaves this PC.\n\nSaves to: ${a.save_root}`);
+  };
   $("open-pdf").onclick = async () => open(await call("pick_input", false));
   $("open-folder").onclick = async () => open(await call("pick_input", true));
   $("open-path").onclick = () => open($("path").value.trim());
@@ -116,7 +156,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     $("saved-path").textContent = r.folder; $("saved").hidden = false; $("save").disabled = true;
     $("open-saved").onclick = () => call("open_folder", r.folder);
   };
-  $("next").onclick = () => { $("review").hidden = true; $("start").hidden = false; $("path").value = ""; st = null; };
+  $("next").onclick = showStart;
 
   // Drag a page inside a file in the summary to reorder it.
   let dragI = null;
@@ -135,6 +175,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!st || $("review").hidden || e.target.tagName === "INPUT") return;
     if (e.key === "ArrowDown" || e.key === "ArrowRight") { e.preventDefault(); select(sel + 1); return; }
     if (e.key === "ArrowUp" || e.key === "ArrowLeft") { e.preventDefault(); select(sel - 1); return; }
+    if (e.key === "r" || e.key === "R") { e.preventDefault(); rotate(); return; }
     const m = /^Digit([0-9])$/.exec(e.code);
     if (!m) return;
     let n = +m[1] === 0 ? 10 : +m[1];

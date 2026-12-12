@@ -10,11 +10,14 @@
   <h1>Document Sorter</h1>
   <div id="progress"></div>
   <div id="testline"></div>
+  <button id="cancel" hidden>Cancel</button>
+  <button id="about">About</button>
 </header>
 <div id="warnings"></div>
 
 <section id="start">
-  <p>Open one student's combined scan, or a folder of their PDFs and photos.</p>
+  <p>Open one student's combined scan, or a folder of their PDFs and photos.
+     You can also drag a PDF or a folder onto this window.</p>
   <div class="row">
     <button id="open-pdf" class="primary">Open scan (PDF)</button>
     <button id="open-folder">Open folder</button>
@@ -29,6 +32,7 @@
 <main id="review" hidden>
   <aside id="thumbs" tabindex="0" aria-label="Pages"></aside>
   <section id="viewer">
+    <div id="tools"><button id="rotate" title="Turn this page clockwise (R)"><kbd>R</kbd>Rotate ⟳</button></div>
     <div id="picker"></div>
     <img id="big" alt="Selected page">
   </section>
@@ -41,6 +45,7 @@
     <label for="name">Student name</label>
     <input id="name">
     <ul id="blockers"></ul>
+    <div id="save-to"><span>Save to: <b id="save-root"></b></span><button id="change-root">Change…</button></div>
     <button id="save" class="primary" disabled>Save</button>
     <div id="saved" hidden>
       <p>Saved to <span id="saved-path"></span></p>
