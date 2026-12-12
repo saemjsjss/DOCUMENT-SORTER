@@ -15,33 +15,39 @@ _Avoid_: file, application, student file
 One page of an input PDF, or one input image.
 
 **Category**:
-One of the fixed groups a Page is sorted into: Passport, Birth Certificate, Student NID,
-Father NID/Death Certificate, Mother NID/Death Certificate, FRC, Bank, Trade License,
-Employment Certificate, TIN, Income Tax, Academic, IELTS/TOPIK, Affidavit, Photo, Others.
+One of the 20 fixed groups a Page is sorted into, each with a fixed number that is the same for
+every Case: 1 Passport, 2 Photo, 3 Birth Certificate, 4 Student NID, 5 Family Cert, 6 Father NID,
+7 Mother NID, 8 Father Death Cert, 9 Mother Death Cert, 10 Academic Cert, 11 Bank Statement,
+12 Trade Licence, 13 IELTS-TOPIK, 14 Affidavit, 15 ID Card-CV, 16 Income Tax,
+17 Personal Statement-Study Plan, 18 ECA, 19 Recommendation Letter, 20 Others.
 _Avoid_: document type, kind, label
 
 **Category PDF**:
-The output file holding every Page of one Category for a Case. Photo is saved as a JPG instead.
+The output file holding every Page of one Category for a Case, named `<number> <NAME>.pdf`
+(e.g. `6 FATHER NID.pdf`). Photo is saved as a PDF and also as `2 PHOTO.jpg`.
 _Avoid_: bundle, split, part
 
 **Others**:
-The Category for Pages that fit no other Category (CV, statement of purpose, recommendation
-letters, blank pages). No Page is ever dropped.
+The Category for Pages that fit none of the other 19 (blank page, police clearance, duplicate).
+Only staff put a Page there during Review; the sorter never does. No Page is ever dropped.
 
-**Bank**:
+**Bank Statement**:
 The Category holding the Bank Solvency letter and the Bank Statement together.
+
+**Trade Licence**:
+The trade licence (translation + original, or only the original), the TIN certificate, and the
+sponsor's employment certificate. The student's own employment certificate goes in ID Card-CV.
 
 **Income Tax**:
 The Category holding the challan, the acknowledgement and the income tax certificate together.
 
-**Academic**:
-The Category holding every e-Apostille, academic certificate and transcript of a Case together,
-in one Category PDF.
+**Academic Cert**:
+Only major exams (SSC, HSC, Alim, Dakhil, Diploma, undergraduate, graduate) with their
+e-Apostilles. Not ECA, CV, statement or recommendation letters.
 
-**Standard order**:
-The fixed order of Pages inside each Category PDF. It is the same for every Case, however the
-staff scanned or arranged the input.
-_Avoid_: scan order, input order
+**Scan order**:
+Pages inside each Category PDF keep the order they were scanned in (staff scan the highest exam
+first), except that a NID's translation goes before its original. Staff can reorder during Review.
 
 **Translation page**:
 A Page that translates another Page; it belongs to the Category of the Page it translates.
