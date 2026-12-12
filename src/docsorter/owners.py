@@ -149,8 +149,9 @@ def group_and_assign(readings: list[PageReading], guesses: list[PageGuess],
     if len(groups) > 3:
         warnings.append(f"{len(groups)} NID/death documents found - check owners")
     for who in PEOPLE:
-        if sum(1 for w, d in zip(merged, death) if w == who and not d) > 1:
-            warnings.append(f"Two documents claim the {who} - check owners")
+        for kind in (False, True):  # a parent may have a NID and a death certificate, but not two of one
+            if sum(1 for w, d in zip(merged, death) if w == who and d == kind) > 1:
+                warnings.append(f"Two documents claim the {who} - check owners")
     return [NidGroup(g, w, d) for g, w, d in zip(groups, merged, death)], warnings
 
 
