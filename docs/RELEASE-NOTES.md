@@ -1,3 +1,21 @@
+# Document Sorter 0.2.0 (12 Dec 2026)
+
+Everyday features asked for after testing 0.1.0 on two office PCs (under 2 min per scan on ASHIR's PC).
+
+- **Choose where to save:** "Save to: <folder>" next to Save, with **Change…** to pick any folder
+  (a shared folder, Google Drive, a USB drive). Each PC remembers its choice.
+- **Drag and drop:** drop a PDF or a folder onto the window to start.
+- **Cancel:** stops reading and goes back to the start screen.
+- **Close warning:** closing with a student open and not saved asks "Leave without saving?".
+- **Rotate:** the Rotate button or the R key turns the selected page clockwise; the saved PDF and JPG
+  come out turned too.
+- **About:** shows the version number and the save folder.
+
+## Copying the app to another PC
+Windows blocks files copied from a download or a network share. After copying the DocumentSorter
+folder, open PowerShell inside it and run once:
+`Get-ChildItem -Recurse | Unblock-File`
+
 # Document Sorter 0.1.0 (12 Dec 2026)
 
 First working version, built from the design of 11 Dec 2026.
