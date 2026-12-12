@@ -1,0 +1,11 @@
+samples/
+results/
+spike-cpu-ocr/
+*.pkl
+build/
+dist/
+.venv/
+__pycache__/
+*.pyc
+.superpowers/
+.pytest_cache/
