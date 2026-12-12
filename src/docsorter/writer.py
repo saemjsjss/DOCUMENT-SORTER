@@ -1,0 +1,100 @@
+"""Save one student's sorted pages: fixed-numbered category PDFs, plus the photo as a JPG."""
+
+from __future__ import annotations
+
+import io
+import re
+import shutil
+import tempfile
+from collections.abc import Sequence
+from datetime import date
+from pathlib import Path
+
+import pypdfium2 as pdfium
+from PIL import Image
+
+from .categories import CHECK_FILE, Category, CheckReason, file_stem
+from .sorter import PageResult
+
+PHOTO_DPI = 200
+
+
+def default_root() -> Path:
+    return Path.home() / "Documents" / "Sorted Students"
+
+
+def folder_name(student: str, today: date) -> str:
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", student or "")
+    name = re.sub(r"\s+", " ", name).strip().rstrip(". ").strip()
+    if not name:
+        raise ValueError("The student's name is empty.")
+    return f"{name} {today.isoformat()}"
+
+
+def unique_folder(root: Path, name: str) -> Path:
+    candidate = root / name
+    n = 2
+    while candidate.exists():
+        candidate = root / f"{name} ({n})"
+        n += 1
+    return candidate
+
+
+def _image_pdf(path: Path) -> pdfium.PdfDocument:
+    buf = io.BytesIO()
+    with Image.open(path) as im:
+        im.convert("RGB").save(buf, format="PDF")
+    return pdfium.PdfDocument(buf.getvalue())
+
+
+def write_case(pages: Sequence[PageResult], root: Path, name: str, allow_check: bool = False) -> Path:
+    if not allow_check and any(p.category is None for p in pages):
+        raise ValueError("unsorted pages")
+    groups: dict[str, list[PageResult]] = {}
+    for p in sorted(pages, key=lambda p: p.order):
+        if p.category is not None:
+            key = file_stem(p.category)
+        else:
+            key = CHECK_FILE[p.check or CheckReason.NOT_SORTED]
+        groups.setdefault(key, []).append(p)
+
+    root.mkdir(parents=True, exist_ok=True)
+    partial = Path(tempfile.mkdtemp(prefix=f".{name}.partial-", dir=root))
+    sources: dict[Path, pdfium.PdfDocument] = {}
+    try:
+        for stem, items in groups.items():
+            out = pdfium.PdfDocument.new()
+            for p in items:
+                if p.src.from_image:
+                    part = _image_pdf(p.src.source)
+                    out.import_pages(part)
+                    part.close()
+                else:
+                    doc = sources.get(p.src.source)
+                    if doc is None:
+                        doc = sources[p.src.source] = pdfium.PdfDocument(p.src.source)
+                    out.import_pages(doc, [p.src.file_page - 1])
+            out.save(partial / f"{stem}.pdf")
+            out.close()
+            if items[0].category is Category.PHOTO:
+                for n, p in enumerate(items, start=1):
+                    jpg = partial / (f"{stem}.jpg" if n == 1 else f"{stem} ({n}).jpg")
+                    if p.src.from_image:
+                        with Image.open(p.src.source) as im:
+                            im.convert("RGB").save(jpg, "JPEG", quality=92)
+                    else:
+                        doc = sources.get(p.src.source) or pdfium.PdfDocument(p.src.source)
+                        sources[p.src.source] = doc
+                        doc[p.src.file_page - 1].render(scale=PHOTO_DPI / 72).to_pil().convert("RGB").save(
+                            jpg, "JPEG", quality=92)
+        for doc in sources.values():
+            doc.close()
+        sources.clear()
+        final = unique_folder(root, name)
+        partial.rename(final)
+        return final
+    except BaseException:
+        for doc in sources.values():
+            doc.close()
+        shutil.rmtree(partial, ignore_errors=True)
+        raise
