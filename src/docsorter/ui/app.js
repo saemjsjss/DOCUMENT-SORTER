@@ -6,6 +6,16 @@ async function call(method, ...args) {
   return r.json();
 }
 
+// The app window injects window.pywebview.api a moment after the page loads; the dev bridge
+// answers POST /api/... at once. Wait for whichever is there.
+function bridgeReady() {
+  if (window.pywebview && window.pywebview.api) return Promise.resolve();
+  const app = new Promise((r) => window.addEventListener("pywebviewready", r, { once: true }));
+  const dev = fetch("/api/categories", { method: "POST", body: "[]" })
+    .then((r) => (r.ok ? undefined : new Promise(() => {})), () => new Promise(() => {}));
+  return Promise.race([app, dev]);
+}
+
 const $ = (id) => document.getElementById(id);
 let cats = [], st = null, sel = 0, nameTouched = false, polling = null;
 const label = (n) => (cats.find((c) => c.n === n) || {}).label || "";
@@ -90,8 +100,7 @@ async function open(path) {
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
-  // In the app window, js_api is ready only after pywebviewready.
-  if (!window.pywebview && location.protocol !== "http:") await new Promise((r) => window.addEventListener("pywebviewready", r));
+  await bridgeReady();
   cats = await call("categories");
   if ((await call("state")).total) showReview();  // the page was reloaded mid-review: carry on
   $("open-pdf").onclick = async () => open(await call("pick_input", false));

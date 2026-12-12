@@ -107,3 +107,8 @@ def test_sources_recorded(tmp_path):
     case = read_case(make_pdf(tmp_path / "s.pdf", [10, 20]), FakeOcr({}), today=TODAY)
     assert [(p.src.source.name, p.src.file_page, p.src.from_image) for p in case.pages] == [("s.pdf", 1, False),
                                                                                              ("s.pdf", 2, False)]
+
+
+def test_missing_file_raises_input_error(tmp_path):
+    with pytest.raises(InputError, match="nope.pdf"):
+        check_inputs(list_inputs(tmp_path / "nope.pdf"))

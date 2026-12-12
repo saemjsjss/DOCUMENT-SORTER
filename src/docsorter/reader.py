@@ -67,6 +67,8 @@ def check_inputs(files: list[Path]) -> int:
         raise InputError("No PDF or image files found.")
     total = 0
     for f in files:
+        if not f.is_file():
+            raise InputError(f"{f.name} was not found.")
         if f.suffix.lower() == ".pdf":
             try:
                 pdf = pdfium.PdfDocument(f)
