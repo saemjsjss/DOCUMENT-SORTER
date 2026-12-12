@@ -132,3 +132,46 @@ def test_about_reports_version():
     import docsorter
 
     assert Api().about()["version"] == "0.2.0" == getattr(docsorter, "__version__", None)
+
+
+def test_save_root_defaults_to_documents():
+    from docsorter.writer import default_root
+
+    assert Api().save_root() == str(default_root())
+
+
+def test_set_save_root_persists_and_is_used(tmp_path):
+    sf = tmp_path / "s.json"
+    shared = tmp_path / "shared"
+    api = Api(ocr_factory=lambda: FakeOcr({100: PASSPORT}), today=lambda: TODAY, settings_file=sf)
+    assert api.set_save_root(str(shared)) == {"save_root": str(shared)}
+    assert Api(settings_file=sf).save_root() == str(shared)
+    api.start(str(make_pdf(tmp_path / "scan.pdf", [100, 150])))
+    wait_until(lambda: api.state()["finished"])
+    api.put_remaining_in_others()
+    folder = Path(api.save("RINA KHAN")["folder"])
+    assert folder.parent == shared
+
+
+def test_set_save_root_rejects_a_file(tmp_path):
+    f = tmp_path / "afile"
+    f.write_text("x")
+    api = Api(settings_file=tmp_path / "s.json")
+    before = api.save_root()
+    assert "error" in api.set_save_root(str(f))
+    assert "error" in api.set_save_root("  ")
+    assert api.save_root() == before
+
+
+def test_save_to_unusable_folder_returns_error(tmp_path):
+    from docsorter.settings import save_settings
+
+    (tmp_path / "afile").write_text("x")
+    sf = tmp_path / "s.json"
+    save_settings(sf, {"save_root": str(tmp_path / "afile" / "sub")})
+    api = Api(ocr_factory=lambda: FakeOcr({100: PASSPORT}), today=lambda: TODAY, settings_file=sf)
+    api.start(str(make_pdf(tmp_path / "scan.pdf", [100, 150])))
+    wait_until(lambda: api.state()["finished"])
+    api.put_remaining_in_others()
+    assert "error" in api.save("RINA KHAN")
+    assert not list(tmp_path.rglob("*.partial-*"))

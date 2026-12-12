@@ -17,11 +17,13 @@ from .categories import LABELS, Category
 from .page_rules import guess_page
 from .reader import InputError, OcrEngine, OcrFn, ReadPage, check_inputs, list_inputs, open_upright, read_case
 from .review import ReviewState
+from .settings import load_settings, save_settings
 from .sorter import sort_case
 from .writer import default_root, folder_name, write_case
 
 PUBLIC = ("categories", "pick_input", "start", "state", "page_image", "set_category", "move_within_file",
-          "put_remaining_in_others", "save", "open_folder", "about")
+          "put_remaining_in_others", "save", "open_folder", "about",
+          "save_root", "set_save_root", "pick_save_root")
 VIEW_DPI = 110
 
 
@@ -31,10 +33,12 @@ def _data_url(jpeg: bytes) -> str:
 
 class Api:
     def __init__(self, ocr_factory: Callable[[], OcrFn] = OcrEngine, today: Callable[[], date] = date.today,
-                 root: Path | None = None):
+                 root: Path | None = None, settings_file: Path | None = None):
         self._ocr_factory = ocr_factory
         self._today = today
-        self._root = root
+        self._settings_file = settings_file
+        saved = load_settings(settings_file).get("save_root") if settings_file else None
+        self._root = root or (Path(saved) if isinstance(saved, str) and saved.strip() else default_root())
         self._lock = threading.Lock()
         self._running = False
         self._reset()
@@ -48,7 +52,35 @@ class Api:
         self._finished = False
 
     def about(self) -> dict:
-        return {"version": __version__}
+        return {"version": __version__, "save_root": self.save_root()}
+
+    # ---- save folder ----
+    def save_root(self) -> str:
+        return str(self._root)
+
+    def set_save_root(self, path: str) -> dict:
+        path = (path or "").strip()
+        if not path:
+            return {"error": "Choose a folder."}
+        p = Path(path)
+        if p.exists() and not p.is_dir():
+            return {"error": f"{path} is a file, not a folder."}
+        self._root = p
+        if self._settings_file:
+            data = load_settings(self._settings_file)
+            data["save_root"] = str(p)
+            try:
+                save_settings(self._settings_file, data)
+            except OSError as e:
+                return {"error": f"Folder chosen, but it could not be remembered: {e}"}
+        return {"save_root": str(p)}
+
+    def pick_save_root(self) -> dict | None:
+        import webview
+
+        start = self._root if self._root.is_dir() else Path.home()
+        got = webview.windows[0].create_file_dialog(webview.FOLDER_DIALOG, directory=str(start))
+        return self.set_save_root(got[0]) if got else None
 
     # ---- input ----
     def categories(self) -> list[dict]:
@@ -167,7 +199,7 @@ class Api:
                 return {"error": "; ".join(blockers)}
             pages = list(r.pages)
         try:
-            out = write_case(pages, self._root or default_root(), folder_name(student_name, self._today()))
+            out = write_case(pages, self._root, folder_name(student_name, self._today()))
         except Exception as e:  # noqa: BLE001 - e.g. a source PDF moved away: tell staff, nothing half-saved
             return {"error": f"Could not save: {e}"}
         return {"folder": str(out)}
