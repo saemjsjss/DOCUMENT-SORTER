@@ -175,3 +175,49 @@ def test_save_to_unusable_folder_returns_error(tmp_path):
     api.put_remaining_in_others()
     assert "error" in api.save("RINA KHAN")
     assert not list(tmp_path.rglob("*.partial-*"))
+
+
+class GatedOcr(FakeOcr):
+    """Answers the first call at once, then waits for `gate` before each later call."""
+
+    def __init__(self):
+        super().__init__({100: PASSPORT})
+        self.gate = threading.Event()
+
+    def __call__(self, rgb, y_offset=0):
+        if self.calls:
+            self.gate.wait(10)
+        return super().__call__(rgb, y_offset)
+
+
+def test_cancel_stops_reading(tmp_path):
+    ocr = GatedOcr()
+    api = Api(ocr_factory=lambda: ocr, today=lambda: TODAY, root=tmp_path / "out")
+    api.start(str(make_pdf(tmp_path / "scan.pdf", [100, 150, 160])))
+    wait_until(lambda: api.state()["done"] == 1)
+    assert api.cancel() == {"cancelled": True}
+    ocr.gate.set()
+    wait_until(lambda: api.state()["total"] == 0)
+    s = api.state()
+    assert s["pages"] == [] and not api.has_unsaved()
+    assert len(ocr.calls) <= 2  # stopped after the page being read, not all 3
+    assert "total" in api.start(str(make_pdf(tmp_path / "again.pdf", [100])))
+
+
+def test_cancel_when_idle_is_harmless(tmp_path):
+    api = api_for(tmp_path)
+    assert api.cancel() == {"cancelled": False}
+    assert api.cancel() == {"cancelled": False}
+    assert api.state()["total"] == 0
+
+
+def test_has_unsaved_lifecycle(tmp_path):
+    api = api_for(tmp_path)
+    assert not api.has_unsaved()
+    api.start(str(make_pdf(tmp_path / "scan.pdf", [100, 150])))
+    assert api.has_unsaved()
+    wait_until(lambda: api.state()["finished"])
+    assert api.has_unsaved()
+    api.put_remaining_in_others()
+    assert "folder" in api.save("RINA KHAN")
+    assert not api.has_unsaved()

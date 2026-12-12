@@ -23,8 +23,12 @@ from .writer import default_root, folder_name, write_case
 
 PUBLIC = ("categories", "pick_input", "start", "state", "page_image", "set_category", "move_within_file",
           "put_remaining_in_others", "save", "open_folder", "about",
-          "save_root", "set_save_root", "pick_save_root")
+          "save_root", "set_save_root", "pick_save_root", "cancel", "has_unsaved")
 VIEW_DPI = 110
+
+
+class _Cancelled(Exception):
+    """Raised from the page callback to stop reading when staff press Cancel."""
 
 
 def _data_url(jpeg: bytes) -> str:
@@ -41,6 +45,8 @@ class Api:
         self._root = root or (Path(saved) if isinstance(saved, str) and saved.strip() else default_root())
         self._lock = threading.Lock()
         self._running = False
+        self._cancel = False
+        self._dirty = False
         self._reset()
 
     def _reset(self) -> None:
@@ -110,6 +116,8 @@ class Api:
         with self._lock:
             self._reset()
             self._total = total
+            self._cancel = False
+            self._dirty = True
         threading.Thread(target=self._work, args=(Path(path),), daemon=True).start()
         return {"total": total}
 
@@ -117,6 +125,8 @@ class Api:
         today = self._today()
 
         def on_page(p: ReadPage) -> None:
+            if self._cancel:
+                raise _Cancelled
             g = guess_page(p.reading, today)
             with self._lock:
                 self._read_pages.append(p)
@@ -126,9 +136,16 @@ class Api:
 
         try:
             case = read_case(path, self._ocr_factory(), on_page=on_page, today=today)
+            if self._cancel:  # Cancel pressed after the last page was read
+                raise _Cancelled
             review = ReviewState(sort_case(case, today))
             with self._lock:
                 self._review = review
+        except _Cancelled:
+            with self._lock:
+                self._reset()
+                self._total = 0
+                self._dirty = False
         except Exception as e:  # shown on screen; never a silent crash
             with self._lock:
                 self._error = f"{type(e).__name__}: {e}"
@@ -136,6 +153,17 @@ class Api:
             with self._lock:
                 self._finished = True
                 self._running = False
+
+    def cancel(self) -> dict:
+        with self._lock:
+            if not self._running:
+                return {"cancelled": False}
+            self._cancel = True
+            return {"cancelled": True}
+
+    def has_unsaved(self) -> bool:
+        with self._lock:
+            return self._dirty
 
     # ---- review ----
     def state(self, student_name: str | None = None) -> dict:
@@ -202,6 +230,8 @@ class Api:
             out = write_case(pages, self._root, folder_name(student_name, self._today()))
         except Exception as e:  # noqa: BLE001 - e.g. a source PDF moved away: tell staff, nothing half-saved
             return {"error": f"Could not save: {e}"}
+        with self._lock:
+            self._dirty = False
         return {"folder": str(out)}
 
     def open_folder(self, path: str) -> None:
